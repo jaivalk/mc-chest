@@ -33,6 +33,9 @@
 - **Free Slot Placement & `Ctrl` Multi-Select:**
   - Drop items onto any free slot, or drag items in-hand inside the Chest to rearrange/swap slots without holding `Shift`.
   - `Ctrl + Click` to multi-select items with the official Minecraft hotbar selection ring (`hotbar_selection.png`), then drag all selected items out together, `Ctrl+C`, or `Del`.
+- **Book & Quill Notes:**
+  - Click the **Book & Quill** icon in the Chest header (or **Open Notebook** in the tray menu) to open an official Minecraft `book.png` parchment notebook with multi-page notes auto-saved locally in `%LOCALAPPDATA%\McChest\book.json`.
+  - Features official `page_forward` / `page_backward` arrows, matching pixel-art **Eraser** & **`X`** icons, `Ctrl+V` / `Ctrl+C`, and keeps the Chest open alongside your notes.
 - **Authentic Minecraft UI & File-Type Icons:**
   - Classic 9×3 paginated Minecraft Chest grid with chunky 8×8 Mojangles-style pixel typography, draggable window frame, live type-to-search, and a smooth marquee footer for long filenames.
   - Executables (`.exe`) keep their own embedded icon if present, falling back to the Iron Pickaxe.

@@ -19,6 +19,7 @@ pub const WM_APP_TRAY: u32 = WM_APP + 1;
 pub const TRAY_ICON_ID: u32 = 1001;
 
 pub const MENU_OPEN: usize = 2001;
+pub const MENU_OPEN_BOOK: usize = 2005;
 pub const MENU_OPEN_VAULT: usize = 2002;
 pub const MENU_AUTOSTART: usize = 2003;
 pub const MENU_QUIT: usize = 2004;
@@ -84,11 +85,13 @@ pub fn show_tray_menu(hwnd: HWND) {
         };
 
         let open_txt: Vec<u16> = "Open Chest\0".encode_utf16().collect();
+        let book_txt: Vec<u16> = "Open Notebook\0".encode_utf16().collect();
         let vault_txt: Vec<u16> = "Open Vault Folder\0".encode_utf16().collect();
         let auto_txt: Vec<u16> = "Start with Windows\0".encode_utf16().collect();
         let quit_txt: Vec<u16> = "Quit\0".encode_utf16().collect();
 
         let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN, PCWSTR(open_txt.as_ptr()));
+        let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN_BOOK, PCWSTR(book_txt.as_ptr()));
         let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN_VAULT, PCWSTR(vault_txt.as_ptr()));
         let auto_flag = if is_autostart_enabled() {
             MF_STRING | MF_CHECKED
@@ -181,6 +184,17 @@ pub fn handle_menu_command(hwnd: HWND, id: usize, vault_dir: &std::path::Path) -
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                     hwnd,
                     WM_APP + 10,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+            true
+        }
+        MENU_OPEN_BOOK => {
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    hwnd,
+                    WM_APP + 11,
                     WPARAM(0),
                     LPARAM(0),
                 );

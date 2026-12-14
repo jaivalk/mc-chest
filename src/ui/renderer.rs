@@ -21,12 +21,22 @@ pub const CLOSE_BTN_RECT: (i32, i32, i32, i32) = (WIN_W - 28, 11, 18, 18);
 pub const PREV_BTN_RECT: (i32, i32, i32, i32) = (WIN_W - 96, 11, 20, 18);
 pub const NEXT_BTN_RECT: (i32, i32, i32, i32) = (WIN_W - 52, 11, 20, 18);
 
+pub fn book_btn_rect(total_pages: usize) -> (i32, i32, i32, i32) {
+    if total_pages > 1 {
+        (WIN_W - 122, 10, 20, 20)
+    } else {
+        (WIN_W - 54, 10, 20, 20)
+    }
+}
+
 pub struct ChestUiState {
     pub page: usize,
     pub hovered_slot: Option<usize>,
+    pub hovered_book_btn: bool,
     pub is_drag_over: bool,
     pub search_query: String,
     pub chest_sprite_20: Vec<u8>,
+    pub writable_book_18: Vec<u8>,
     pub selection_ring_48: Vec<u8>,
     /// `(from_global_slot, item_id, cursor_x, cursor_y)` while rearranging inside the chest.
     pub held_item: Option<(usize, u64, i32, i32)>,
@@ -44,6 +54,14 @@ impl ChestUiState {
         } else {
             vec![0u8; 20 * 20 * 4]
         };
+        let book_png = include_bytes!("../../assets/items/writable_book.png");
+        let writable_book_18 = if let Ok(img) = image::load_from_memory(book_png) {
+            img.resize_exact(18, 18, FilterType::Nearest)
+                .to_rgba8()
+                .into_raw()
+        } else {
+            vec![0u8; 18 * 18 * 4]
+        };
         let ring_png = include_bytes!("../../assets/hotbar_selection.png");
         let selection_ring_48 = if let Ok(img) = image::load_from_memory(ring_png) {
             img.resize_exact(48, 48, FilterType::Nearest)
@@ -55,9 +73,11 @@ impl ChestUiState {
         Self {
             page: 0,
             hovered_slot: None,
+            hovered_book_btn: false,
             is_drag_over: false,
             search_query: String::new(),
             chest_sprite_20,
+            writable_book_18,
             selection_ring_48,
             held_item: None,
             selected_ids: HashSet::new(),
@@ -147,22 +167,31 @@ pub fn render(buf: &mut [u8], vault: &mut Vault, ui: &ChestUiState) {
         );
     }
 
-    // Pagination buttons
+    // Book & Quill button + conditional Pagination buttons (only shown when > 1 page) + Close button
     let total_pages = ui.total_pages(vault.max_slot());
-    draw_mc_button(buf, w, h, PREV_BTN_RECT, "<");
-    let page_lbl = format!("{}/{}", ui.page + 1, total_pages);
-    draw_text(
-        buf,
-        w,
-        h,
-        PREV_BTN_RECT.0 + 24,
-        16,
-        &page_lbl,
-        1,
-        rgb(0x40, 0x40, 0x40),
-        None,
-    );
-    draw_mc_button(buf, w, h, NEXT_BTN_RECT, ">");
+    let b_rect = book_btn_rect(total_pages);
+    if ui.hovered_book_btn {
+        fill_rect(buf, w, h, b_rect.0, b_rect.1, b_rect.2, b_rect.3, rgb(0xE0, 0xE0, 0xE0));
+        stroke_rect(buf, w, h, b_rect.0, b_rect.1, b_rect.2, b_rect.3, 1, rgb(0x55, 0x55, 0x55));
+    }
+    blit_rgba(buf, w, h, b_rect.0 + 1, b_rect.1 + 1, 18, 18, &ui.writable_book_18, 255);
+
+    if total_pages > 1 {
+        draw_mc_button(buf, w, h, PREV_BTN_RECT, "<");
+        let page_lbl = format!("{}/{}", ui.page + 1, total_pages);
+        draw_text(
+            buf,
+            w,
+            h,
+            PREV_BTN_RECT.0 + 24,
+            16,
+            &page_lbl,
+            1,
+            rgb(0x40, 0x40, 0x40),
+            None,
+        );
+        draw_mc_button(buf, w, h, NEXT_BTN_RECT, ">");
+    }
     draw_mc_button(buf, w, h, CLOSE_BTN_RECT, "X");
 
     // 3. 9x3 Inventory Slots
@@ -251,6 +280,8 @@ pub fn render(buf: &mut [u8], vault: &mut Vault, ui: &ChestUiState) {
         }
     } else if ui.is_drag_over {
         "Drop on any slot to pin in Chest (no extra disk space)".to_string()
+    } else if ui.hovered_book_btn {
+        "Open Book & Quill Notes".to_string()
     } else if let Some(slot) = ui.hovered_slot {
         let g = start_idx + slot;
         if let Some(it) = vault.item_at_slot(g) {
@@ -325,7 +356,13 @@ pub fn render(buf: &mut [u8], vault: &mut Vault, ui: &ChestUiState) {
     }
 }
 
-fn draw_mc_button(buf: &mut [u8], w: i32, h: i32, r: (i32, i32, i32, i32), label: &str) {
+pub(crate) fn draw_mc_button(
+    buf: &mut [u8],
+    w: i32,
+    h: i32,
+    r: (i32, i32, i32, i32),
+    label: &str,
+) {
     let (bx, by, bw, bh) = r;
     fill_rect(buf, w, h, bx, by, bw, bh, rgb(0xC6, 0xC6, 0xC6));
     stroke_rect(buf, w, h, bx, by, bw, bh, 1, rgb(0x37, 0x37, 0x37));
@@ -346,11 +383,20 @@ fn draw_mc_button(buf: &mut [u8], w: i32, h: i32, r: (i32, i32, i32, i32), label
 }
 
 #[inline]
-fn rgb(r: u8, g: u8, b: u8) -> [u8; 4] {
+pub(crate) fn rgb(r: u8, g: u8, b: u8) -> [u8; 4] {
     [b, g, r, 255] // BGRA
 }
 
-fn fill_rect(buf: &mut [u8], bw: i32, bh: i32, x: i32, y: i32, rw: i32, rh: i32, bgra: [u8; 4]) {
+pub(crate) fn fill_rect(
+    buf: &mut [u8],
+    bw: i32,
+    bh: i32,
+    x: i32,
+    y: i32,
+    rw: i32,
+    rh: i32,
+    bgra: [u8; 4],
+) {
     let x0 = x.max(0);
     let y0 = y.max(0);
     let x1 = (x + rw).min(bw);
@@ -382,7 +428,7 @@ fn blend_rect(buf: &mut [u8], bw: i32, bh: i32, x: i32, y: i32, rw: i32, rh: i32
     }
 }
 
-fn stroke_rect(
+pub(crate) fn stroke_rect(
     buf: &mut [u8],
     bw: i32,
     bh: i32,
@@ -399,7 +445,7 @@ fn stroke_rect(
     fill_rect(buf, bw, bh, x + rw - t, y, t, rh, bgra);
 }
 
-fn blit_rgba(
+pub(crate) fn blit_rgba(
     buf: &mut [u8],
     bw: i32,
     bh: i32,
@@ -446,7 +492,7 @@ fn blit_rgba(
     }
 }
 
-fn draw_text_clipped(
+pub(crate) fn draw_text_clipped(
     buf: &mut [u8],
     bw: i32,
     bh: i32,
@@ -511,7 +557,7 @@ fn draw_glyph_clipped(
     }
 }
 
-fn draw_text(
+pub(crate) fn draw_text(
     buf: &mut [u8],
     bw: i32,
     bh: i32,

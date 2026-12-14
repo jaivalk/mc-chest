@@ -1,6 +1,6 @@
 [package]
 name = "mc-chest"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Lightweight Rust Minecraft Chest persistent system-tray dropbox for Windows"
 

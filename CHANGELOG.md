@@ -2,6 +2,19 @@
 
 All notable changes to **mc-chest** will be documented in this file.
 
+## [0.2.0] - 2026-12-14
+
+### Added
+- **Official Minecraft Book & Quill Notes**:
+  - Added a clickable **Book & Quill** icon (`writable_book.png`) in the Chest header and an **Open Notebook** entry in the system tray menu.
+  - Built a dedicated, draggable Book & Quill window using the official `book.png` parchment texture and `page_forward` / `page_backward` sprites.
+  - Multi-page note taking with word-wrapped ink, blinking cursor, `Page X of Y` header, `Ctrl+V` / `Ctrl+C`, and automatic local persistence in `%LOCALAPPDATA%\McChest\book.json`.
+  - Borderless pixel-art **Eraser** (top-left) and **`X` Cross** (top-right) icons matching the exact `page_forward` / `page_forward_highlighted` palette and hover highlight.
+  - Chest stays open automatically whenever the Book & Quill window is open.
+
+### Changed
+- **Conditional Chest Pagination**: `< 1/N >` in the Chest header is now hidden when there is only 1 page (`<= 27` items) and appears only when multiple pages exist.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added

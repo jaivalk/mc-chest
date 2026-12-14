@@ -1,3 +1,4 @@
+use crate::book::Book;
 use crate::drag_monitor::{DragMonitor, WM_APP_CHECK_DRAG_HOVER, WM_APP_DRAG_ENDED};
 use crate::ole_dnd::{
     dib_bytes_to_png, start_drag_out, ChestDropTarget, DropPayload, DropQueue,
@@ -7,10 +8,11 @@ use crate::tray::{
     add_tray_icon, get_tray_icon_rect, handle_menu_command, load_chest_hicon, remove_tray_icon,
     show_tray_menu, WM_APP_TRAY,
 };
+use crate::ui::book_window::{create_book_window, show_or_toggle_book};
 use crate::ui::font;
 use crate::ui::renderer::{
-    point_in_rect, render, slot_at_point, ChestUiState, CLOSE_BTN_RECT, GRID_PAD_X,
-    NEXT_BTN_RECT, PREV_BTN_RECT, SLOTS_PER_PAGE, WIN_H, WIN_W,
+    book_btn_rect, point_in_rect, render, slot_at_point, ChestUiState, CLOSE_BTN_RECT,
+    GRID_PAD_X, NEXT_BTN_RECT, PREV_BTN_RECT, SLOTS_PER_PAGE, WIN_H, WIN_W,
 };
 use crate::vault::Vault;
 use std::cell::RefCell;
@@ -47,6 +49,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const WM_APP_OPEN_CHEST: u32 = WM_APP + 10;
+const WM_APP_OPEN_BOOK: u32 = WM_APP + 11;
 const MARQUEE_TIMER_ID: usize = 1;
 
 const SLOT_MENU_OPEN: usize = 3001;
@@ -56,6 +59,7 @@ const SLOT_MENU_DELETE: usize = 3004;
 
 struct AppState {
     hwnd: HWND,
+    book_hwnd: HWND,
     vault: Vault,
     ui: ChestUiState,
     pixel_buf: Vec<u8>,
@@ -67,7 +71,7 @@ struct AppState {
     drag_candidate: Option<(i32, i32, usize, u64)>,
 }
 
-pub fn create_and_run_window(vault: Vault) -> windows::core::Result<()> {
+pub fn create_and_run_window(vault: Vault, book: Book) -> windows::core::Result<()> {
     unsafe {
         let hinst = GetModuleHandleW(None)?;
         let class_name: Vec<u16> = "McChestWindow\0".encode_utf16().collect();
@@ -83,9 +87,12 @@ pub fn create_and_run_window(vault: Vault) -> windows::core::Result<()> {
         };
         RegisterClassW(&wc);
 
+        let book_hwnd = create_book_window(book).unwrap_or_default();
+
         let drop_queue: DropQueue = Rc::new(RefCell::new(Vec::new()));
         let state = Box::new(AppState {
             hwnd: HWND::default(),
+            book_hwnd,
             vault,
             ui: ChestUiState::new(),
             pixel_buf: vec![0u8; (WIN_W * WIN_H * 4) as usize],
@@ -191,6 +198,10 @@ unsafe extern "system" fn wnd_proc(
             show_chest_window(st, false);
             LRESULT(0)
         }
+        WM_APP_OPEN_BOOK => {
+            show_or_toggle_book(st.book_hwnd, get_tray_icon_rect(hwnd));
+            LRESULT(0)
+        }
         WM_APP_CHECK_DRAG_HOVER => {
             let mut pt = POINT::default();
             if GetCursorPos(&mut pt).is_ok() {
@@ -262,7 +273,10 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_ACTIVATE => {
             let active = (wparam.0 & 0xFFFF) as u32;
-            if active == WA_INACTIVE && !st.in_modal_menu && !st.ui.is_drag_over {
+            let activated_hwnd = HWND(lparam.0 as *mut _);
+            let book_open =
+                activated_hwnd == st.book_hwnd || IsWindowVisible(st.book_hwnd).as_bool();
+            if active == WA_INACTIVE && !st.in_modal_menu && !st.ui.is_drag_over && !book_open {
                 let _ = ReleaseCapture();
                 let _ = KillTimer(hwnd, MARQUEE_TIMER_ID);
                 st.drag_candidate = None;
@@ -347,8 +361,11 @@ unsafe extern "system" fn wnd_proc(
             }
 
             let hovered = slot_at_point(px, py);
-            if hovered != st.ui.hovered_slot {
+            let total_pages = st.ui.total_pages(st.vault.max_slot());
+            let hovered_book = point_in_rect(px, py, book_btn_rect(total_pages));
+            if hovered != st.ui.hovered_slot || hovered_book != st.ui.hovered_book_btn {
                 st.ui.hovered_slot = hovered;
+                st.ui.hovered_book_btn = hovered_book;
                 st.ui.marquee_px = 0;
                 update_marquee_timer(st);
                 redraw(st);
@@ -358,6 +375,7 @@ unsafe extern "system" fn wnd_proc(
         WM_LBUTTONDOWN => {
             let (px, py) = client_pt(lparam);
             let ctrl = (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
+            let total_pages = st.ui.total_pages(st.vault.max_slot());
             if let Some(slot) = slot_at_point(px, py) {
                 let g = st.ui.page * SLOTS_PER_PAGE + slot;
                 if let Some(item) = st.vault.item_at_slot(g) {
@@ -375,8 +393,10 @@ unsafe extern "system" fn wnd_proc(
                     redraw(st);
                 }
             } else if !point_in_rect(px, py, CLOSE_BTN_RECT)
-                && !point_in_rect(px, py, PREV_BTN_RECT)
-                && !point_in_rect(px, py, NEXT_BTN_RECT)
+                && !point_in_rect(px, py, book_btn_rect(total_pages))
+                && !(total_pages > 1
+                    && (point_in_rect(px, py, PREV_BTN_RECT)
+                        || point_in_rect(px, py, NEXT_BTN_RECT)))
             {
                 let _ = ReleaseCapture();
                 let _ = SendMessageW(hwnd, WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), LPARAM(0));
@@ -399,16 +419,21 @@ unsafe extern "system" fn wnd_proc(
                 st.ui.selected_ids.clear();
                 redraw(st);
             }
+            let total_pages = st.ui.total_pages(st.vault.max_slot());
             if point_in_rect(px, py, CLOSE_BTN_RECT) {
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 st.opened_by_hover = false;
-            } else if point_in_rect(px, py, PREV_BTN_RECT) {
+            } else if point_in_rect(px, py, book_btn_rect(total_pages)) {
+                let mut wrc = RECT::default();
+                let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut wrc);
+                show_or_toggle_book(st.book_hwnd, Some(wrc));
+            } else if total_pages > 1 && point_in_rect(px, py, PREV_BTN_RECT) {
                 if st.ui.page > 0 {
                     st.ui.page -= 1;
                     redraw(st);
                 }
-            } else if point_in_rect(px, py, NEXT_BTN_RECT) {
-                let max_p = st.ui.total_pages(st.vault.max_slot()).saturating_sub(1);
+            } else if total_pages > 1 && point_in_rect(px, py, NEXT_BTN_RECT) {
+                let max_p = total_pages.saturating_sub(1);
                 if st.ui.page < max_p {
                     st.ui.page += 1;
                     redraw(st);

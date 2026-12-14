@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod book;
 mod drag_monitor;
 mod ole_dnd;
 mod tray;
@@ -31,6 +32,10 @@ fn main() {
         Ok(v) => v,
         Err(_) => return,
     };
+    let book = match book::Book::load_or_init(None) {
+        Ok(b) => b,
+        Err(_) => return,
+    };
 
-    let _ = ui::window::create_and_run_window(vault);
+    let _ = ui::window::create_and_run_window(vault, book);
 }
